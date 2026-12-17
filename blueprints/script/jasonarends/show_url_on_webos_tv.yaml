@@ -1,0 +1,117 @@
+blueprint:
+  name: Show a web page on an LG webOS TV
+  description: >-
+    Shows a web page full screen on an LG webOS TV with the URL Viewer app.
+    Any remote key closes the page and returns to what was on screen before.
+    If this script turned the TV on, it turns the TV off again when nobody
+    has closed the page after the set time. If the TV was already on, the
+    page closes on its own after the set time instead.
+  domain: script
+  source_url: https://github.com/jasonarends/webos-url-viewer/blob/main/blueprints/script/jasonarends/show_url_on_webos_tv.yaml
+  input:
+    tv:
+      name: TV
+      description: The LG webOS TV, from the LG webOS TV integration. It must be able to turn on.
+      selector:
+        entity:
+          filter:
+            - integration: webostv
+              domain: media_player
+    default_minutes:
+      name: Minutes to show
+      description: >-
+        How long to show the page when the caller doesn't say. 0 shows it until
+        a key is pressed and never turns the TV off.
+      default: 10
+      selector:
+        number:
+          min: 0
+          max: 1440
+          unit_of_measurement: min
+
+fields:
+  url:
+    name: URL
+    description: The http or https page to show.
+    required: true
+    example: http://example.lan/dashboard
+    selector:
+      text:
+        type: url
+  minutes:
+    name: Minutes to show
+    description: Overrides the blueprint's default for this call.
+    selector:
+      number:
+        min: 0
+        max: 1440
+        unit_of_measurement: min
+
+mode: restart
+
+sequence:
+  - variables:
+      tv: !input tv
+      default_minutes: !input default_minutes
+      app_id: com.jasonarends.urlviewer
+    alias: Read the inputs
+  - variables:
+      show_minutes: "{{ minutes if minutes is defined and minutes != '' else default_minutes }}"
+      was_off: "{{ states(tv) in ['off', 'unavailable', 'unknown'] }}"
+    alias: Work out the time and whether the TV is off
+  - if:
+      - condition: template
+        value_template: "{{ was_off }}"
+    then:
+      - action: media_player.turn_on
+        target:
+          entity_id: "{{ tv }}"
+      - wait_template: "{{ states(tv) not in ['off', 'unavailable', 'unknown'] }}"
+        timeout: "00:01:00"
+        continue_on_timeout: false
+      - delay: "00:00:05"
+    alias: Turn the TV on if it's off
+  - action: webostv.command
+    data:
+      entity_id: "{{ tv }}"
+      command: com.webos.applicationManager/getForegroundAppInfo
+    response_variable: foreground
+    alias: Remember the app on screen
+  - variables:
+      previous_app: "{{ foreground[tv].appId | default('') }}"
+      params: >-
+        {% set p = {'url': url} %}
+        {% if previous_app and previous_app != app_id %}
+          {% set p = dict(p, return_app=previous_app) %}
+        {% endif %}
+        {% if show_minutes | int(0) > 0 and not was_off %}
+          {% set p = dict(p, close_after=(show_minutes | int) * 60) %}
+        {% endif %}
+        {{ p }}
+  - action: webostv.command
+    data:
+      entity_id: "{{ tv }}"
+      command: system.launcher/launch
+      payload:
+        id: "{{ app_id }}"
+        params: "{{ params }}"
+    alias: Show the page
+  - if:
+      - condition: template
+        value_template: "{{ was_off and show_minutes | int(0) > 0 }}"
+    then:
+      - delay:
+          minutes: "{{ show_minutes | int }}"
+      - action: webostv.command
+        data:
+          entity_id: "{{ tv }}"
+          command: com.webos.applicationManager/getForegroundAppInfo
+        response_variable: foreground
+      - if:
+          - condition: template
+            value_template: "{{ foreground[tv].appId | default('') == app_id }}"
+        then:
+          - action: media_player.turn_off
+            target:
+              entity_id: "{{ tv }}"
+    alias: Turn the TV back off if nobody closed the page
