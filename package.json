@@ -1,0 +1,9 @@
+{
+  "name": "webos-url-viewer",
+  "private": true,
+  "description": "Show any web page full screen on a rooted LG webOS TV",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  }
+}
