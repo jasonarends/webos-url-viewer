@@ -4,7 +4,7 @@ URL Viewer shows one web page full screen on an LG webOS TV. Home Assistant, or 
 
 URL Viewer knows nothing about Home Assistant. It shows whatever page you point it at, so you build the pages elsewhere.
 
-- Shows any `http` or `https` page that allows framing.
+- Shows any `http` or `https` page that allows framing, after the TV's owner approves the site.
 - Closes after a set time, and can return to the app that was on screen before.
 - Shows a plain error screen instead of LG's error page when a page fails to load.
 
@@ -13,6 +13,26 @@ URL Viewer knows nothing about Home Assistant. It shows whatever page you point 
 - An LG webOS TV with [Homebrew Channel](https://github.com/webosbrew/webos-homebrew-channel), or developer mode, to install the app. The app doesn't need root to run.
 
 Tested on an LG C2 (OLED65C2PUA) with webOS 25 (firmware 10.3.1) on 2026-12-17. Other models and webOS versions aren't tested.
+
+## Security model
+
+On webOS, every page shown inside a web app, including a page in a frame, can use the webOS service bridge. The `exec` service in Homebrew Channel runs any command as root for any caller. So any page this app shows can run commands as root on your TV. This is true of any homebrew app that shows web pages. For the upstream discussion, see [webosbrew/webos-homebrew-channel#297](https://github.com/webosbrew/webos-homebrew-channel/issues/297).
+
+Because of that, the app shows only sites that the TV's owner approved:
+
+- The first time someone sends a site (scheme, host, and port), the TV asks **Show pages from this site?** with the buttons **Don't allow** (the default) and **Allow**. Nothing loads from the site until someone chooses **Allow**. The prompt closes by itself after a minute.
+- An approved page can't send the frame to another site. The app blocks the attempt and shows an error.
+
+Approving a site also trusts:
+
+- Anything the site embeds in its own frames, such as a Home Assistant iframe or webpage card, and scripts it loads from other sites.
+- The network path to the site. Prefer HTTPS. The prompt warns you when a site uses plain `http`.
+
+Anyone who can control the TV with remote buttons, including Home Assistant's webOS integration, can also press **Allow**. The prompt protects against untrusted addresses, not against someone who already controls the TV.
+
+### Review approved sites
+
+To list approved sites, open URL Viewer from the launcher without a `url`. To remove a site, select it and press **OK**. Press **Back** to close the screen.
 
 ## Install
 
@@ -44,8 +64,8 @@ The app ID is `com.jasonarends.urlviewer`. It takes these launch parameters:
 | Parameter | Required | What it does |
 |---|---|---|
 | `url` | Yes | The `http` or `https` page to show. |
-| `close_after` | No | Closes the app after this many seconds, from 1 to 86400. |
-| `return_app` | No | The webOS app ID to open when the viewer closes, such as `com.webos.app.livetv`. |
+| `close_after` | No | Closes the app after this many seconds. Must be a whole number from 1 to 86400. |
+| `return_app` | No | The webOS app ID to open when the viewer closes, such as `com.webos.app.livetv`. If a later launch omits it, the app keeps the earlier value. |
 
 The TV can pass the parameters as an object or as a JSON string.
 
@@ -76,14 +96,15 @@ To read the app that's on screen now, so you can pass it as `return_app`, call `
 
 ### Use the blueprint
 
-The script blueprint `show_url_on_webos_tv.yaml` does this for you. It has the inputs **TV** and **Minutes to show**, and the fields `url` and `minutes`. When you run the script, it:
+The script blueprint `show_url_on_webos_tv.yaml` does this for you. It has the inputs **TV** and **Default minutes** (1 to 120, default 10), and the fields `url` and **Minutes** (1 to 120). When you run the script, it:
 
-1. Turns the TV on if it's off. The TV entity must support turn on, through the LG webOS TV integration's turn-on trigger or Wake on LAN.
+1. Stops with an error if the TV is off. The script doesn't turn the TV on or off.
 1. Remembers the app that's on screen and passes it as `return_app`.
-1. Shows the page. If the TV was already on, the page closes after the set minutes.
-1. If the script turned the TV on, it turns the TV off after the set minutes, but only if the viewer is still in front. A value of 0 minutes shows the page until a key is pressed and never turns the TV off.
+1. Shows the page, and closes it after **Minutes**, or after **Default minutes** if you leave the field empty.
 
-Tested: the path where the TV is already on. The path where the script turns the TV on and off again isn't tested yet.
+On an OLED TV, keep the times short for still pages. A static image left on screen can burn in.
+
+The first time a site is shown, someone at the TV must allow it. See [Security model](#security-model).
 
 To import the blueprint, select this button, or use **Settings** > **Automations & scenes** > **Blueprints** > **Import blueprint**:
 
@@ -93,7 +114,7 @@ To import the blueprint, select this button, or use **Settings** > **Automations
 
 URL Viewer shows the page in an iframe. A site that sends an `X-Frame-Options` header or a Content-Security-Policy `frame-ancestors` rule can't be shown, because the TV enforces it. Tested with github.com, which fails with error -27.
 
-Pages with no background of their own render on white once they load. While a page loads, the screen is black.
+Pages with no background color are shown on white. While a page loads, the screen is black with a dim "Loading…" line.
 
 ### Show a Home Assistant dashboard
 
@@ -104,18 +125,20 @@ http:
   use_x_frame_options: false
 ```
 
-This turns off Home Assistant's clickjacking protection for every page it serves. Make this change only if you understand that trade-off. See the [HTTP integration docs](https://www.home-assistant.io/integrations/http/).
+This turns off Home Assistant's clickjacking protection: any site can then frame Home Assistant. Do this only if Home Assistant isn't exposed to the internet. A better option is to serve the dashboard through a reverse proxy that removes the `X-Frame-Options` header only for requests from the TV's IP address. See the [HTTP integration docs](https://www.home-assistant.io/integrations/http/).
 
-A dashboard also needs a way to sign in without typing on the TV. See Home Assistant's [authentication providers](https://www.home-assistant.io/docs/authentication/providers/), such as the `trusted_networks` provider, or sign in with a dedicated user.
+A dashboard also needs a way to sign in without typing on the TV. Sign in once with a dedicated user, or see Home Assistant's [authentication providers](https://www.home-assistant.io/docs/authentication/providers/). Don't use the `trusted_networks` provider to let the TV in without a login unless the trusted network is limited to the TV's IP address. The provider skips login for everything on the network it trusts.
 
 ## Errors
 
-If a launch fails, the app shows "Can't show this page" with a plain reason, and closes after 60 seconds. This happens for:
+If a launch fails, the app shows "Can't show this page" with a plain reason. Messages show only the site's host, never the path or query, because those can hold tokens. The error screen closes on any remote button, or by itself after 60 seconds. This happens for:
 
 - Missing or invalid launch parameters.
-- A page that doesn't load within 30 seconds.
 - A connection failure.
 - A site that refuses framing.
+- A page that tries to open a site that isn't approved.
+
+The app has no load timeout, because camera MJPEG streams never finish loading.
 
 The app asks the TV's web app manager to report load errors as events (`setLoadErrorPolicy("event")`), so LG's own full-app error page doesn't take over.
 
