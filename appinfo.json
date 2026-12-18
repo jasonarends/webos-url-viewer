@@ -1,0 +1,13 @@
+{
+    "id": "com.jasonarends.urlviewer",
+    "version": "0.1.0",
+    "vendor": "Jason Arends",
+    "type": "web",
+    "main": "index.html",
+    "title": "URL Viewer",
+    "icon": "icon.png",
+    "largeIcon": "largeIcon.png",
+    "iconColor": "#0b0d12",
+    "appDescription": "Show a web page full screen",
+    "disableBackHistoryAPI": true
+}

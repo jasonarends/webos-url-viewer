@@ -1,0 +1,9 @@
+{
+  "name": "webos-url-viewer",
+  "private": true,
+  "description": "Show a web page full screen on an LG webOS TV running Homebrew Channel",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  }
+}

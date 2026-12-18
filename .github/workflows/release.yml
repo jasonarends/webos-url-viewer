@@ -1,0 +1,42 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check the tagged commit is on main
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "Tag $GITHUB_REF_NAME points at a commit that isn't on main. Merge it to main, then tag the merged commit." >&2
+            exit 1
+          fi
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - run: npm test
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends imagemagick librsvg2-bin
+      - name: Check the tag matches the app version
+        run: |
+          version=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' appinfo.json)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME doesn't match appinfo.json version $version. Bump the version files or retag." >&2
+            exit 1
+          fi
+      - run: tools/package.sh dist
+      - run: (cd dist && sha256sum ./*.ipk > SHA256SUMS)
+      - run: gh release create "$GITHUB_REF_NAME" dist/*.ipk dist/SHA256SUMS --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
