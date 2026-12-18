@@ -16,7 +16,7 @@ Tested on an LG C2 (OLED65C2PUA) with webOS 25 (firmware 10.3.1) on 2026-12-17. 
 
 ## Security model
 
-On webOS, every page shown inside a web app, including a page in a frame, can use the webOS service bridge. The `exec` service in Homebrew Channel runs any command as root for any caller. So any page this app shows can run commands as root on your TV. This is true of any homebrew app that shows web pages. For the upstream discussion, see [webosbrew/webos-homebrew-channel#297](https://github.com/webosbrew/webos-homebrew-channel/issues/297).
+On webOS, every page shown inside a web app, including a page in a frame, can use the webOS service bridge. The `exec` service in Homebrew Channel runs any command as root for any app or page on the TV that calls it. So any page this app shows can run commands as root on your TV. This is true of any homebrew app that shows web pages. A related upstream proposal to narrow Homebrew Channel's privileges is [webosbrew/webos-homebrew-channel#297](https://github.com/webosbrew/webos-homebrew-channel/issues/297).
 
 Because of that, the app shows only sites that the TV's owner approved:
 
@@ -125,7 +125,7 @@ http:
   use_x_frame_options: false
 ```
 
-This turns off Home Assistant's clickjacking protection: any site can then frame Home Assistant. Do this only if Home Assistant isn't exposed to the internet. A better option is to serve the dashboard through a reverse proxy that removes the `X-Frame-Options` header only for requests from the TV's IP address. See the [HTTP integration docs](https://www.home-assistant.io/integrations/http/).
+The recommended setup is a reverse proxy that removes the `X-Frame-Options` header only for requests from the TV's IP address. Turning the option off instead removes Home Assistant's clickjacking protection for everyone: any website that a signed-in browser in your home visits can then frame Home Assistant, whether or not Home Assistant is exposed to the internet. See the [HTTP integration docs](https://www.home-assistant.io/integrations/http/).
 
 A dashboard also needs a way to sign in without typing on the TV. Sign in once with a dedicated user, or see Home Assistant's [authentication providers](https://www.home-assistant.io/docs/authentication/providers/). Don't use the `trusted_networks` provider to let the TV in without a login unless the trusted network is limited to the TV's IP address. The provider skips login for everything on the network it trusts.
 

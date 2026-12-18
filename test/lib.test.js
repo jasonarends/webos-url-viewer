@@ -120,3 +120,16 @@ test("frameSrcPolicy allows only the given origins, and nothing when there are n
   assert.equal(Viewer.frameSrcPolicy(["http://a.lan:8001", "https://b.lan"]), "frame-src http://a.lan:8001 https://b.lan");
   assert.equal(Viewer.frameSrcPolicy([]), "frame-src 'none'");
 });
+
+test("parseParams rejects hosts a frame-src policy can't name, instead of prompting forever", () => {
+  for (const url of ["http://my_host.lan:8123/", "http://[::1]:8080/"]) {
+    assert.match(Viewer.parseParams({ url }).error, /can't be approved on this TV/, url);
+  }
+});
+
+test("every origin parseParams accepts survives parseApproved, so approving it sticks", () => {
+  for (const url of ["http://a.lan/", "https://b.example.com:8443/x", "http://10.0.0.5:8001/?q", "http://LOCALHOST/"]) {
+    const origin = Viewer.originOf(Viewer.parseParams({ url }).url);
+    assert.deepEqual(Viewer.parseApproved(JSON.stringify([origin])), [origin], url);
+  }
+});

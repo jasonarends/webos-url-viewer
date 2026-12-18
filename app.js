@@ -2,6 +2,7 @@
 (function () {
   var APPROVED_KEY = "approvedOrigins";
   var PENDING_PARAMS_KEY = "pendingParams";
+  var REMOVED_SITE_KEY = "removedSite";
   var RETURN_FALLBACK_MS = 3000;
   var KEY = { ENTER: 13, LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, BACK: 461 };
 
@@ -110,7 +111,7 @@
     showScreen(prompt, [byId("deny"), byId("allow")], Viewer.PROMPT_CLOSE_AFTER_MS);
   }
 
-  function showSites() {
+  function showSites(removed, index) {
     var list = byId("sites-list");
     list.textContent = "";
     byId("sites-intro").textContent = approved.length
@@ -125,12 +126,19 @@
           return o !== origin;
         });
         saveApproved();
-        showSites();
+        sessionStorage.setItem(REMOVED_SITE_KEY, JSON.stringify({ origin: origin, index: siteButtons.indexOf(button) }));
+        sessionStorage.setItem(PENDING_PARAMS_KEY, "{}");
+        location.reload();
       };
       list.appendChild(button);
       return button;
     });
+    var notice = byId("sites-notice");
+    notice.textContent = removed ? "Removed " + removed + ". It will ask again next time." : "";
+    notice.hidden = !removed;
     showScreen(sites, siteButtons, Viewer.PROMPT_CLOSE_AFTER_MS);
+    focused = Math.max(0, Math.min(index || 0, siteButtons.length - 1));
+    holdFocus();
   }
 
   function showPage(params) {
@@ -146,7 +154,9 @@
 
   function show(raw) {
     if (Viewer.isSettingsLaunch(raw)) {
-      showSites();
+      var removed = JSON.parse(sessionStorage.getItem(REMOVED_SITE_KEY)) || {};
+      sessionStorage.removeItem(REMOVED_SITE_KEY);
+      showSites(removed.origin, removed.index);
       return;
     }
     var params = Viewer.parseParams(raw);

@@ -4,7 +4,7 @@ body { color: #e8eaf0; font-family: "LG Smart UI", "Museo Sans", sans-serif; }
 #page { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; pointer-events: none; background: transparent; }
 #page.loaded { background: #fff; }
 #loading { position: fixed; inset: 0; margin: 0; display: flex; align-items: center; justify-content: center;
-  font-size: 2vw; color: #6c7180; }
+  font-size: 2vw; color: #8a90a0; }
 #focus { position: fixed; width: 0; height: 0; outline: none; }
 .screen { position: fixed; inset: 0; display: flex; flex-direction: column; justify-content: center; padding: 0 12vw;
   background: #000; }
@@ -15,6 +15,6 @@ body { color: #e8eaf0; font-family: "LG Smart UI", "Museo Sans", sans-serif; }
 .screen .origin { font-size: 2.6vw; font-weight: 600; }
 .buttons, .list { display: flex; gap: 1.5vw; margin: 1.2em 0 0.4em; }
 .list { flex-direction: column; align-items: flex-start; }
-button { font: inherit; font-size: 2vw; color: #e8eaf0; background: #2a2e38; border: 0.25vw solid transparent;
+button { font: inherit; font-size: 2vw; color: #e8eaf0; background: #2a2e38; border: 0.25vw solid #4a4f5c;
   border-radius: 0.8vw; padding: 0.6vw 2.4vw; }
 button:focus { outline: none; background: #e8eaf0; color: #000; border-color: #fff; }

@@ -2,7 +2,7 @@
 var Viewer = (function () {
   var MAX_CLOSE_AFTER = 86400;
   var APP_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
-  var ORIGIN = /^https?:\/\/[A-Za-z0-9.\-[\]:]+$/;
+  var ORIGIN = /^https?:\/\/[A-Za-z0-9.-]+(:[0-9]+)?$/;
   var WHOLE_SECONDS = /^[0-9]+$/;
   var ERROR_CLOSE_AFTER_MS = 60000;
   var PROMPT_CLOSE_AFTER_MS = 60000;
@@ -55,6 +55,10 @@ var Viewer = (function () {
     if (url.protocol !== "http:" && url.protocol !== "https:") {
       return { error: "Only http and https addresses can be shown, not " + url.protocol };
     }
+    if (!ORIGIN.test(url.origin)) {
+      return { error: url.host + " can't be approved on this TV. Use a host name without underscores, or an IPv4 " +
+        "address." };
+    }
     return { value: url.href };
   }
 
@@ -73,7 +77,7 @@ var Viewer = (function () {
     var url = parseUrl(p.url);
     var closeAfter = parseCloseAfter(p.close_after);
     var error = url.error || closeAfter.error || returnApp.error;
-    var result = { url: url.value, closeAfter: closeAfter.value, returnApp: returnApp.value || null };
+    var result = { url: url.value, closeAfter: closeAfter.value, returnApp: returnApp.value };
     if (error) return { error: error, returnApp: result.returnApp };
     return result;
   }
