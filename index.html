@@ -2,11 +2,29 @@
 <html><head><meta charset="utf-8"><title>URL Viewer</title>
 <link rel="stylesheet" href="app.css">
 </head><body>
-<iframe id="page" title="Page" tabindex="-1" allow="autoplay; fullscreen" hidden></iframe>
-<div id="error" role="alert" hidden>
+<p id="loading" hidden>Loading…</p>
+<iframe id="page" title="Page" tabindex="-1" allow="autoplay; fullscreen" sandbox="allow-scripts allow-same-origin allow-forms" hidden></iframe>
+<div id="error" class="screen" role="alert" hidden>
   <h1>Can't show this page</h1>
-  <p id="message"></p>
-  <p class="hint">Press any key to close.</p>
+  <p id="message" class="detail"></p>
+  <p class="hint">Press any button on the remote to close. This closes by itself in a minute.</p>
+</div>
+<div id="prompt" class="screen" role="alertdialog" aria-labelledby="prompt-title" hidden>
+  <h1 id="prompt-title">Show pages from this site?</h1>
+  <p id="prompt-origin" class="origin"></p>
+  <p>Pages shown here get full control of this TV, because it's rooted. Allow only sites you run and trust.</p>
+  <p id="prompt-http" class="detail" hidden>This site doesn't use HTTPS, so its pages could be changed on the way to the TV.</p>
+  <div class="buttons">
+    <button id="deny" type="button">Don't allow</button>
+    <button id="allow" type="button">Allow</button>
+  </div>
+  <p class="hint">This closes by itself in a minute if you don't choose.</p>
+</div>
+<div id="sites" class="screen" hidden>
+  <h1>Approved sites</h1>
+  <p id="sites-intro"></p>
+  <div id="sites-list" class="list"></div>
+  <p class="hint">Press Back to close.</p>
 </div>
 <div id="focus" tabindex="-1"></div>
 <script src="lib.js"></script>

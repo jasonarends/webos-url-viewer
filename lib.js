@@ -1,9 +1,13 @@
 "use strict";
 var Viewer = (function () {
   var MAX_CLOSE_AFTER = 86400;
-  var LOAD_TIMEOUT_MS = 30000;
   var APP_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+  var ORIGIN = /^https?:\/\/[A-Za-z0-9.\-[\]:]+$/;
+  var WHOLE_SECONDS = /^[0-9]+$/;
   var ERROR_CLOSE_AFTER_MS = 60000;
+  var PROMPT_CLOSE_AFTER_MS = 60000;
+  var BLOCKED_BY_CSP = -30;
+  var FRAMING_REFUSED = -27;
   var CONNECT_ERRORS = [-7, -100, -101, -102, -104, -105, -106, -109, -118, -137, -312];
 
   function decode(raw) {
@@ -16,57 +20,104 @@ var Viewer = (function () {
     }
   }
 
-  function parseReturnApp(p) {
-    if (p.return_app === undefined || p.return_app === null || p.return_app === "") return { value: null };
-    if (typeof p.return_app !== "string" || !APP_ID.test(p.return_app)) {
+  function isBlank(value) {
+    return value === undefined || value === null || value === "";
+  }
+
+  function parseReturnApp(value) {
+    if (isBlank(value)) return { value: null };
+    if (typeof value !== "string" || !APP_ID.test(value)) {
       return { error: "return_app must be a webOS app ID, like com.webos.app.livetv." };
     }
-    return { value: p.return_app };
+    return { value: value };
   }
 
-  function parseParams(raw) {
-    var p = decode(raw);
-    if (!p || typeof p !== "object") return { error: "The launch params aren't valid JSON.", returnApp: null };
-    var returnApp = parseReturnApp(p);
-    var result = parseUrlAndTimer(p);
-    result.returnApp = returnApp.value || null;
-    if (returnApp.error && !result.error) result.error = returnApp.error;
-    return result;
+  function parseCloseAfter(value) {
+    if (isBlank(value)) return { value: null };
+    var text = typeof value === "number" || typeof value === "string" ? String(value).trim() : "";
+    var seconds = WHOLE_SECONDS.test(text) ? Number(text) : NaN;
+    if (!(seconds >= 1 && seconds <= MAX_CLOSE_AFTER)) {
+      return { error: "close_after must be a whole number of seconds from 1 to " + MAX_CLOSE_AFTER + "." };
+    }
+    return { value: seconds };
   }
 
-  function parseUrlAndTimer(p) {
-    if (typeof p.url !== "string" || p.url.trim() === "") {
+  function parseUrl(value) {
+    if (typeof value !== "string" || value.trim() === "") {
       return { error: 'No url was given. Launch this app with params like {"url": "http://example.lan/"}.' };
     }
     var url;
     try {
-      url = new URL(p.url.trim());
+      url = new URL(value.trim());
     } catch (e) {
-      return { error: "This isn't a valid web address: " + p.url };
+      return { error: "That isn't a valid web address." };
     }
     if (url.protocol !== "http:" && url.protocol !== "https:") {
       return { error: "Only http and https addresses can be shown, not " + url.protocol };
     }
-    var closeAfter = null;
-    if (p.close_after !== undefined && p.close_after !== null && p.close_after !== "") {
-      closeAfter = Number(p.close_after);
-      if (!isFinite(closeAfter) || closeAfter <= 0 || closeAfter > MAX_CLOSE_AFTER) {
-        return { error: "close_after must be a number of seconds from 1 to " + MAX_CLOSE_AFTER + "." };
-      }
-    }
-    return { url: url.href, closeAfter: closeAfter };
+    return { value: url.href };
   }
 
+  /**
+   * Parses launch params into the page to show.
+   *
+   * @param {*} raw The launch params, as an object or a JSON string.
+   * @return {{url: string, closeAfter: ?number, returnApp: ?string, error: (string|undefined)}}
+   *     The page, seconds to show it, and app to return to. On a problem, error says what is wrong; returnApp
+   *     is still set when it was valid, so the error screen can return to it.
+   */
+  function parseParams(raw) {
+    var p = decode(raw);
+    if (!p || typeof p !== "object") return { error: "The launch params aren't valid JSON.", returnApp: null };
+    var returnApp = parseReturnApp(p.return_app);
+    var url = parseUrl(p.url);
+    var closeAfter = parseCloseAfter(p.close_after);
+    var error = url.error || closeAfter.error || returnApp.error;
+    var result = { url: url.value, closeAfter: closeAfter.value, returnApp: returnApp.value || null };
+    if (error) return { error: error, returnApp: result.returnApp };
+    return result;
+  }
+
+  /**
+   * Returns true if the app was opened without a url, as from the launcher; false otherwise.
+   *
+   * @param {*} raw The launch params, as an object or a JSON string.
+   * @return {boolean} Whether to show the approved-sites screen.
+   */
+  function isSettingsLaunch(raw) {
+    var p = decode(raw);
+    return !!p && typeof p === "object" && p.url === undefined;
+  }
+
+  function hostOf(url) {
+    try {
+      return new URL(url).host || "the site";
+    } catch (e) {
+      return "the site";
+    }
+  }
+
+  /**
+   * Returns the message for a page that failed to load.
+   *
+   * @param {number} code The webOS load error code, or an HTTP status of 400 or more.
+   * @param {string} url The page's address. Only its host is shown.
+   * @return {string} A message that names the host, never the path or query.
+   */
   function loadErrorMessage(code, url) {
-    if (code === -27) {
-      return "The site at " + url + " doesn't allow other apps to show it (X-Frame-Options or a " +
-        "Content-Security-Policy frame-ancestors rule). Allow framing on that site to show it here.";
+    var host = hostOf(url);
+    if (code === FRAMING_REFUSED) {
+      return host + " doesn't let other apps show its pages. Its X-Frame-Options or Content-Security-Policy " +
+        "setting has to allow framing.";
+    }
+    if (code === BLOCKED_BY_CSP) {
+      return "The page tried to open another site, and that site isn't approved on this TV.";
     }
     if (CONNECT_ERRORS.indexOf(code) !== -1) {
-      return "The TV couldn't connect to " + url + " (error " + code + "). Check that the TV's network can reach it.";
+      return "The TV couldn't connect to " + host + " (error " + code + ").";
     }
-    if (code >= 400) return "The site returned HTTP " + code + " for " + url + ".";
-    return "The page didn't load (error " + code + "): " + url;
+    if (code >= 400) return host + " returned HTTP error " + code + ".";
+    return "The page from " + host + " didn't load (error " + code + ").";
   }
 
   function launchParams(win) {
@@ -74,12 +125,55 @@ var Viewer = (function () {
     return system ? system.launchParams : undefined;
   }
 
+  /**
+   * Returns the origin of an http or https address, like http://example.lan:8123.
+   *
+   * @param {string} url An address that parseParams accepted.
+   * @return {string} The scheme, host and port.
+   */
+  function originOf(url) {
+    return new URL(url).origin;
+  }
+
+  /**
+   * Reads the approved origins from storage.
+   *
+   * @param {?string} raw The stored JSON, or null when nothing is stored.
+   * @return {!Array<string>} The distinct, well-formed origins; anything else is dropped.
+   */
+  function parseApproved(raw) {
+    var list;
+    try {
+      list = JSON.parse(raw);
+    } catch (e) {
+      return [];
+    }
+    if (!Array.isArray(list)) return [];
+    return list.filter(function (origin, i) {
+      return typeof origin === "string" && ORIGIN.test(origin) && list.indexOf(origin) === i;
+    });
+  }
+
+  /**
+   * Returns the Content-Security-Policy that lets frames load only the approved origins.
+   *
+   * @param {!Array<string>} origins Origins from parseApproved.
+   * @return {string} A frame-src policy; with no origins, it blocks every frame.
+   */
+  function frameSrcPolicy(origins) {
+    return "frame-src " + (origins.length ? origins.join(" ") : "'none'");
+  }
+
   return {
     parseParams: parseParams,
+    isSettingsLaunch: isSettingsLaunch,
     loadErrorMessage: loadErrorMessage,
     launchParams: launchParams,
-    LOAD_TIMEOUT_MS: LOAD_TIMEOUT_MS,
-    ERROR_CLOSE_AFTER_MS: ERROR_CLOSE_AFTER_MS
+    originOf: originOf,
+    parseApproved: parseApproved,
+    frameSrcPolicy: frameSrcPolicy,
+    ERROR_CLOSE_AFTER_MS: ERROR_CLOSE_AFTER_MS,
+    PROMPT_CLOSE_AFTER_MS: PROMPT_CLOSE_AFTER_MS
   };
 })();
 

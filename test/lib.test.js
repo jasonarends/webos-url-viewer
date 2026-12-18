@@ -35,7 +35,7 @@ test("parseParams rejects addresses that aren't http or https", () => {
 });
 
 test("parseParams rejects close_after outside 1 to 86400 seconds", () => {
-  for (const close_after of [0, -5, 86401, "soon", Infinity]) {
+  for (const close_after of [0, -5, 86401, "soon", Infinity, 0.5, "1.5", true, [30], {}]) {
     assert.match(Viewer.parseParams({ url: "http://a.lan", close_after }).error, /close_after must be/,
       String(close_after));
   }
@@ -66,13 +66,57 @@ test("parseParams keeps return_app when the url is bad, so the error screen can 
 });
 
 test("loadErrorMessage explains a page that refuses to be framed", () => {
-  assert.match(Viewer.loadErrorMessage(-27, "https://github.com/"), /doesn't allow other apps to show it/);
+  assert.match(Viewer.loadErrorMessage(-27, "https://github.com/"), /github.com doesn't let other apps show/);
+});
+
+test("loadErrorMessage explains a navigation to a site that isn't approved", () => {
+  assert.match(Viewer.loadErrorMessage(-30, "http://a.lan/"), /isn't approved on this TV/);
 });
 
 test("loadErrorMessage explains connection failures, HTTP errors and other codes", () => {
-  assert.match(Viewer.loadErrorMessage(-102, "http://a.lan/"), /couldn't connect to http:\/\/a.lan\/ \(error -102\)/);
+  assert.match(Viewer.loadErrorMessage(-102, "http://a.lan/"), /couldn't connect to a.lan \(error -102\)/);
   assert.match(Viewer.loadErrorMessage(-105, "http://a.lan/"), /couldn't connect/);
-  assert.match(Viewer.loadErrorMessage(404, "http://a.lan/"), /returned HTTP 404/);
+  assert.match(Viewer.loadErrorMessage(404, "http://a.lan/"), /a.lan returned HTTP error 404/);
   assert.match(Viewer.loadErrorMessage(-3, "http://a.lan/"), /didn't load \(error -3\)/);
   assert.match(Viewer.loadErrorMessage(undefined, "http://a.lan/"), /didn't load/);
+});
+
+test("loadErrorMessage shows only the host, never the path or query that may hold a token", () => {
+  const url = "http://user:pw@ha.lan:8123/dash/secret-path?auth=TOKEN#frag";
+  for (const code of [-27, -102, 404, -3]) {
+    const text = Viewer.loadErrorMessage(code, url);
+    assert.match(text, /ha\.lan:8123/, String(code));
+    for (const leak of ["TOKEN", "secret-path", "pw", "frag"]) assert.ok(!text.includes(leak), code + " leaks " + leak);
+  }
+  assert.match(Viewer.loadErrorMessage(-102, "not a url"), /the site/);
+});
+
+test("parseParams error for a bad address doesn't echo the address", () => {
+  assert.ok(!Viewer.parseParams({ url: "http//x?auth=TOKEN" }).error.includes("TOKEN"));
+});
+
+test("isSettingsLaunch is true only when the params have no url key", () => {
+  for (const raw of [undefined, null, "", "{}", {}, { displayAffinity: 0 }]) {
+    assert.equal(Viewer.isSettingsLaunch(raw), true, JSON.stringify(raw));
+  }
+  for (const raw of [{ url: "" }, { url: "http://a.lan" }, "{url", "42"]) {
+    assert.equal(Viewer.isSettingsLaunch(raw), false, JSON.stringify(raw));
+  }
+});
+
+test("originOf keeps scheme, host and port and drops the rest", () => {
+  assert.equal(Viewer.originOf("http://user:pw@a.lan:8001/x?y#z"), "http://a.lan:8001");
+  assert.equal(Viewer.originOf("https://a.lan:443/"), "https://a.lan");
+});
+
+test("parseApproved keeps distinct well-formed origins and drops anything else", () => {
+  const stored = JSON.stringify(["http://a.lan:8001", "http://a.lan:8001", "https://b.lan", "http://c.lan/path",
+    "javascript:alert(1)", "http://d.lan 'unsafe-inline'", "http://e.lan;script-src *", 5, null]);
+  assert.deepEqual(Viewer.parseApproved(stored), ["http://a.lan:8001", "https://b.lan"]);
+  for (const raw of [null, "", "{", "{}", "5"]) assert.deepEqual(Viewer.parseApproved(raw), [], String(raw));
+});
+
+test("frameSrcPolicy allows only the given origins, and nothing when there are none", () => {
+  assert.equal(Viewer.frameSrcPolicy(["http://a.lan:8001", "https://b.lan"]), "frame-src http://a.lan:8001 https://b.lan");
+  assert.equal(Viewer.frameSrcPolicy([]), "frame-src 'none'");
 });
